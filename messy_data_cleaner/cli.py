@@ -6,6 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from . import __version__
 from .pipeline import clean_file
 
 
@@ -21,6 +22,8 @@ def main(argv: list[str] | None = None) -> int:
             "2026-03-12); native Excel dates are used as stored."
         ),
     )
+    parser.add_argument("--version", action="version",
+                        version=f"messy-data-cleaner {__version__}")
     parser.add_argument("input", help="Path to the messy .csv or .xlsx file")
     parser.add_argument(
         "--outdir", default="output", help="Output directory (default: output)"
@@ -39,16 +42,29 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         default=None,
         help=(
-            "Excel only: 1-based row number of the column headings. By "
+            "1-based row/line number of the column headings. By "
             "default the first 50 rows are searched, skipping title and "
             "blank rows above the table."
         ),
+    )
+    parser.add_argument(
+        "--encoding", default=None,
+        help=("CSV only: text encoding. By default UTF-8 (with or without "
+              "BOM) is tried, then cp1252 for Windows/Excel exports; the "
+              "encoding used is recorded in the audit."),
+    )
+    parser.add_argument(
+        "--force", action="store_true",
+        help=("Replace outputs that already exist in --outdir. The input "
+              "file itself is never overwritten, with or without --force."),
     )
     args = parser.parse_args(argv)
 
     try:
         audit = clean_file(
-            args.input, args.outdir, sheet=args.sheet, header_row=args.header_row
+            args.input, args.outdir, sheet=args.sheet,
+            header_row=args.header_row, encoding=args.encoding,
+            force=args.force
         )
     except (OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
@@ -61,11 +77,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Clean rows: {audit['clean_rows']}  -> {outdir / 'clean.csv'}")
     print(f"Rejected rows: {audit['rejected_rows']}  -> {outdir / 'rejected.csv'}")
     print(
-        f"Duplicate candidate pairs: {audit['duplicate_candidate_pairs']}"
+        f"Duplicate candidate groups: {audit['duplicate_candidate_groups']}"
         f"  -> {outdir / 'duplicates.csv'}"
     )
     check = audit["unusual_amount_check"]
-    if check["status"] == "evaluated":
+    if check["status"].startswith("evaluated"):
         print(
             f"Unusual amounts flagged for review: {audit['unusual_amount_rows']}"
             f"  -> {outdir / 'unusual_amounts.csv'}"

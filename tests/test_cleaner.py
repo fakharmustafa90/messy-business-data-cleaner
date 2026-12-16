@@ -111,7 +111,9 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(audit["clean_rows"], 10)
             self.assertEqual(audit["rejected_rows"], 8)
             self.assertTrue(audit["row_accounting_ok"])
-            self.assertEqual(audit["duplicate_candidate_pairs"], 3)
+            # Groups, not pairs: 2 same-phone, 1 possible double entry,
+            # 1 similar-name group (was 3 pair rows before 0.3.0).
+            self.assertEqual(audit["duplicate_candidate_groups"], 4)
 
             out = Path(tmp)
             for name in ["clean.csv", "rejected.csv", "duplicates.csv",

@@ -70,7 +70,7 @@ class ExcelDemoTests(unittest.TestCase):
                 (15, 12, 3),
             )
             self.assertTrue(audit["row_accounting_ok"])
-            self.assertEqual(audit["duplicate_candidate_pairs"], 1)
+            self.assertEqual(audit["duplicate_candidate_groups"], 1)
 
             clean = {int(r["source_row"]): r for r in read_csv(Path(tmp) / "clean.csv")}
             rejected = read_csv(Path(tmp) / "rejected.csv")
@@ -237,12 +237,14 @@ class UnusualAmountTests(unittest.TestCase):
         self.assertEqual(summary["status"], "insufficient_data")
         self.assertIn("at least 8", summary["note"])
 
-    def test_zero_spread_flags_nothing(self):
+    def test_zero_iqr_fallback_flags_only_extremes(self):
+        # Changed in 0.3.0: a fixed-price business no longer misses the
+        # extra-zeros mistake, but ordinary variation stays unflagged.
         rows = [clean_row(i + 2, a) for i, a in enumerate([10000] * 9 + [500000])]
         flagged, summary = find_unusual_amounts(rows)
-        self.assertEqual(flagged, [])
-        self.assertEqual(summary["status"], "zero_spread")
-        self.assertIsNone(summary["upper_bound_pkr"])
+        self.assertEqual([r["amount_pkr"] for r in flagged], ["500000"])
+        self.assertEqual(summary["status"], "evaluated_zero_iqr_fallback")
+        self.assertEqual(summary["upper_bound_pkr"], "100000")
 
 
 class ReportAndCsvTests(unittest.TestCase):
@@ -260,7 +262,7 @@ class ReportAndCsvTests(unittest.TestCase):
             input_rows=4, clean_rows=rows,
             rejected_rows=[{"source_row": "5", "reasons": "invalid_phone"}],
             rejection_reasons={"invalid_phone": 1},
-            duplicate_candidate_pairs=1,
+            duplicate_candidate_groups=1,
             unusual_summary=find_unusual_amounts(rows)[1],
         )
         self.assertEqual(report["total_sales_pkr"], "35000.3")  # no float error
@@ -274,8 +276,8 @@ class ReportAndCsvTests(unittest.TestCase):
             audit = clean_file(ROOT / "data" / "messy_sales_sample.csv", tmp)
             self.assertEqual(
                 (audit["input_rows"], audit["clean_rows"], audit["rejected_rows"],
-                 audit["duplicate_candidate_pairs"]),
-                (18, 10, 8, 3),
+                 audit["duplicate_candidate_groups"]),
+                (18, 10, 8, 4)  # duplicate groups, not pairs,
             )
             self.assertEqual(audit["total_sales_pkr"], "20450301")
             unusual = read_csv(Path(tmp) / "unusual_amounts.csv")
@@ -291,7 +293,7 @@ class ReportAndCsvTests(unittest.TestCase):
             old.write_bytes(b"not a workbook")
             with self.assertRaisesRegex(ValueError, "saved as .xlsx"):
                 clean_file(old, Path(tmp) / "out")
-            with self.assertRaisesRegex(ValueError, "only apply to Excel"):
+            with self.assertRaisesRegex(ValueError, "only applies to Excel"):
                 clean_file(ROOT / "data" / "messy_sales_sample.csv",
                            Path(tmp) / "out", sheet="Sales")
 

@@ -7,15 +7,18 @@ would only earn its place with large amounts of real, human-labelled data
 and a prediction the rules demonstrably get wrong; forcing it in here
 would add a model nobody needs.
 
-Money is handled with ``Decimal`` end to end and written to JSON as plain
-strings, so totals are exact and reconcile to the paisa rather than
-carrying binary-float error.
+Money is handled with ``Decimal`` after parsing and written to JSON as
+plain strings, so totals reconcile to the paisa.  Excel itself stores
+numbers as binary floats, so precision Excel already discarded cannot be
+recovered; the README says so rather than claiming exactness end to end.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from decimal import Decimal
+from decimal import Decimal, getcontext
+
+getcontext().prec = max(getcontext().prec, 50)
 
 # --------------------------------------------------------------------------
 # Unusual sale amounts (for human review, never deleted)
@@ -28,17 +31,22 @@ from decimal import Decimal
 # called fraud, and no row is rejected or deleted because of this check.
 #
 # Honest small-sample policy: with fewer than 8 clean rows quartiles are
-# too unstable to mean anything, and with an IQR of zero (at least half
-# the sales identical) the bounds would collapse onto one value and flag
-# ordinary variation. In both cases nothing is flagged and the audit and
-# report say why.
+# too unstable to mean anything, so nothing is flagged.  With an IQR of
+# zero (a fixed-price business, say) IQR fences would collapse onto one
+# value, so a conservative documented fallback is used instead: flag only
+# amounts more than ten times the median, or under a tenth of it.  That
+# catches the extra-zeros typing mistake without flagging ordinary
+# variation.  A zero median gets no fallback, because any paid sale would
+# look infinitely unusual.
 
 MIN_ROWS_FOR_UNUSUAL_CHECK = 8
 IQR_MULTIPLIER = Decimal("1.5")
 UNUSUAL_METHOD = (
     "Tukey interquartile range on clean rows: flag amounts below "
     "Q1 - 1.5*IQR or above Q3 + 1.5*IQR (quartiles by linear "
-    "interpolation). Needs at least 8 clean rows and a non-zero IQR."
+    "interpolation). Needs at least 8 clean rows. If the IQR is zero and "
+    "the median is positive, a conservative fallback flags only amounts "
+    "more than 10x the median or under a tenth of it."
 )
 
 UNUSUAL_HEADERS = [
@@ -101,22 +109,41 @@ def find_unusual_amounts(
         q1_pkr=_decimal_text(q1), q3_pkr=_decimal_text(q3),
         iqr_pkr=_decimal_text(iqr),
     )
-    if iqr == 0:
+    median = Decimal(summary["median_pkr"])
+    if iqr == 0 and median == 0:
         summary["status"] = "zero_spread"
         summary["note"] = (
-            "The interquartile range is zero (at least half the clean "
-            "sales have the same amount), so IQR bounds would flag "
-            "ordinary variation; no amount was flagged."
+            "The interquartile range and the median are both zero, so "
+            "neither IQR fences nor the ten-times-the-median fallback can "
+            "say anything useful; no amount was flagged."
         )
         return [], summary
-
-    lower = q1 - IQR_MULTIPLIER * iqr
-    upper = q3 + IQR_MULTIPLIER * iqr
-    summary.update(
-        status="evaluated",
-        lower_bound_pkr=_decimal_text(lower),
-        upper_bound_pkr=_decimal_text(upper),
-    )
+    if iqr == 0:
+        lower, upper = median / 10, median * 10
+        summary.update(
+            status="evaluated_zero_iqr_fallback",
+            lower_bound_pkr=_decimal_text(lower),
+            upper_bound_pkr=_decimal_text(upper),
+            note=(
+                "The interquartile range is zero (at least half the clean "
+                "sales have the same amount), so the conservative fallback "
+                "was used: only amounts more than ten times the median, or "
+                "under a tenth of it, are flagged."
+            ),
+        )
+    else:
+        lower = q1 - IQR_MULTIPLIER * iqr
+        upper = q3 + IQR_MULTIPLIER * iqr
+        summary.update(
+            status="evaluated",
+            lower_bound_pkr=_decimal_text(lower),
+            upper_bound_pkr=_decimal_text(upper),
+            note=(
+                "Bounds are 1.5*IQR fences, not an ordinary price range; "
+                "a lower fence below zero simply means no non-negative "
+                "sale can cross it."
+            ),
+        )
 
     flagged = []
     for row in clean_rows:
@@ -157,7 +184,7 @@ def build_business_report(
     clean_rows: list[dict[str, str]],
     rejected_rows: list[dict[str, str]],
     rejection_reasons: dict[str, int],
-    duplicate_candidate_pairs: int,
+    duplicate_candidate_groups: int,
     unusual_summary: dict,
 ) -> dict:
     """Totals and breakdowns from the clean rows only, exactly reconciled.
@@ -224,8 +251,10 @@ def build_business_report(
         "sheet": metadata.get("sheet"),
         "header_row": metadata.get("header_row"),
         "money_note": (
-            "All PKR values are exact decimal strings computed from clean "
-            "rows only; rejected rows are excluded from sales figures."
+            "PKR values are Decimal strings computed after parsing, from "
+            "clean rows only; rejected rows are excluded from sales "
+            "figures. Excel stores numbers as binary floats, so precision "
+            "Excel already discarded cannot be recovered."
         ),
         "input_rows": input_rows,
         "clean_rows": len(clean_rows),
@@ -244,9 +273,12 @@ def build_business_report(
         "repeat_customers": repeat_customers,
         "data_quality": {
             "rejected_rows": len(rejected_rows),
-            "rejection_reasons": rejection_reasons,
+            # Occurrences, not rows: one row can have several reasons,
+            # so these can sum to more than the rejected-row count.
+            "rejection_reason_occurrences": rejection_reasons,
             "blank_rows_ignored": metadata.get("blank_rows_ignored", 0),
-            "duplicate_candidate_pairs": duplicate_candidate_pairs,
+            "footer_rows_ignored": metadata.get("footer_rows_ignored", 0),
+            "duplicate_candidate_groups": duplicate_candidate_groups,
             "unusual_amount_check": unusual_summary,
         },
         "reconciliation": {
@@ -344,26 +376,48 @@ def business_report_markdown(report: dict) -> str:
         "## Data quality problems",
         "",
         f"- Rejected rows: {quality['rejected_rows']} "
-        "(see `rejected.csv` for each original row and its reasons)",
+        "(see `rejected.csv` for each row as read and its reasons; native Excel dates/numbers appear as ISO/plain text)",
     ]
+    lines.append("  - Reason occurrences (one row can have several reasons):")
     lines += [
-        f"  - `{reason}`: {count}"
-        for reason, count in quality["rejection_reasons"].items()
+        f"    - `{reason}`: {count}"
+        for reason, count in quality["rejection_reason_occurrences"].items()
     ] or ["  - none"]
     lines += [
         f"- Blank rows ignored: {quality['blank_rows_ignored']}",
-        f"- Possible duplicate pairs for human review: "
-        f"{quality['duplicate_candidate_pairs']} (see `duplicates.csv`)",
+        f"- Footer/note rows below the table (preserved in the audit): "
+        f"{quality['footer_rows_ignored']}",
+        f"- Possible duplicate groups for human review: "
+        f"{quality['duplicate_candidate_groups']} (see `duplicates.csv`)",
     ]
-    if unusual["status"] == "evaluated":
+    if unusual["status"].startswith("evaluated"):
+        if unusual["status"] == "evaluated_zero_iqr_fallback":
+            bounds = (
+                f"zero-IQR fallback fences {_pkr(unusual['lower_bound_pkr'])} "
+                f"to {_pkr(unusual['upper_bound_pkr'])} "
+                "(a tenth of, to ten times, the median)"
+            )
+        elif Decimal(unusual["lower_bound_pkr"]) < 0:
+            bounds = (
+                "the lower 1.5*IQR fence is below Rs 0 (so no non-negative "
+                f"sale can cross it) and the upper fence is "
+                f"{_pkr(unusual['upper_bound_pkr'])}"
+            )
+        else:
+            bounds = (
+                f"1.5*IQR fences {_pkr(unusual['lower_bound_pkr'])} to "
+                f"{_pkr(unusual['upper_bound_pkr'])}"
+            )
         lines.append(
             f"- Unusual amounts flagged for human review: "
             f"{unusual['flagged_rows']} (see `unusual_amounts.csv`). "
-            f"Median sale {_pkr(unusual['median_pkr'])}; ordinary range by "
-            f"the 1.5*IQR rule {_pkr(unusual['lower_bound_pkr'])} to "
-            f"{_pkr(unusual['upper_bound_pkr'])}. Unusual means different "
-            "from the other sales in this file, not wrong and not fraud."
+            f"Median sale {_pkr(unusual['median_pkr'])}; {bounds}. "
+            "Fences are a statistics rule, not an ordinary price range. "
+            "Unusual means different from the other sales in this file, "
+            "not wrong and not fraud."
         )
+        if unusual.get("note"):
+            lines.append(f"  - {unusual['note']}")
     else:
         lines.append(f"- Unusual-amount check: {unusual['note']}")
 

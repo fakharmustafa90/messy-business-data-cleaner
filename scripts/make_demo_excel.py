@@ -8,8 +8,8 @@ than the rest (the classic extra-zeros typing mistake) for the
 unusual-amount check to flag. All people, phone numbers and emails are
 fake.
 
-Usage: python3 scripts/make_demo_excel.py [output.xlsx]
-Requires the optional Excel dependency: pip install ".[excel]"
+Usage: python scripts/make_demo_excel.py [output.xlsx]
+Requires the optional Excel dependency: python -m pip install ".[excel]"
 """
 
 from __future__ import annotations
