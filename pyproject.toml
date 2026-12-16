@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "messy-business-data-cleaner"
+version = "0.1.0"
+description = "Clean messy Pakistani small-business customer/sales CSV files with a full audit trail"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+messy-data-cleaner = "messy_data_cleaner.cli:main"
+
+[tool.setuptools]
+packages = ["messy_data_cleaner"]

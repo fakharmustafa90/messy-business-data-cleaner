@@ -1,0 +1,19 @@
+Customer Name,Mobile,Email,City,Order Date,Total,Notes
+ ali raza ,0300-0000001,ALI.RAZA@Example.COM,LHR,12/03/2026,"Rs 12,000/-",synthetic demo row
+Ali Raza,+92 300 0000001,ali.raza@example.com,lahore ,2026-03-20,PKR 8500,repeat customer
+Ayesha Khan,0321 0000002,ayesha.khan@example.com,KHI,15 Mar 2026,1.5 lakh,
+Muhammad Ahmed,0333-0000003,m.ahmed@example.com,ISB,13/04/2026,"1,25,000",
+Muhammad Ahmad,0345-0000004,,Islamabad,14/04/2026,75 thousand,similar name same city
+Fatima Noor,923010000005,fatima.noor@example.com,FSD,2026-04-18,12500.50,
+Fatima Noor,0301-0000005,fatima.noor@example.com,Faisalabad,18/04/2026,12500.50,possible double entry
+Bilal Hussain,00923020000006,bilal@example.com,RWP,2 May 2026,2 crore,
+Zainab Tariq,0305-0000007,zainab@example.com,Chiniot,2026-05-03,Rs. 45000,unknown city preserved
+Hassan Ali,0312-0000008,,MUX,21-05-2026,9800,no email is allowed
+Usman Ghani,0300-0000009,usman-at-example.com,Lahore,2026-05-22,15000,invalid email
+Sana Iqbal,042-35700000,sana@example.com,Lahore,2026-05-23,15000,landline not mobile
+Omar Farooq,0300-0000010,omar@example.com,Karachi,31/02/2026,15000,impossible date
+Noor Jahan,0300-0000011,noor@example.com,Multan,2026-05-24,,missing amount
+Kamran Shah,0300-0000012,kamran@example.com,Quetta,2026-05-25,-5000,negative amount
+,0300-0000013,noname@example.com,Peshawar,2026-05-26,7000,missing name
+Iqra Bibi,0300-0000014,iqra@example.com,SGd,04/13/2026,7000,month 13 under day-first policy
+Danish Ali,0300-123,danish@example.com,Lahore,2026-05-27,7000,short phone
