@@ -4,11 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "messy-business-data-cleaner"
-version = "0.1.0"
-description = "Clean messy Pakistani small-business customer/sales CSV files with a full audit trail"
+version = "0.2.0"
+description = "Clean messy Pakistani small-business customer/sales CSV or Excel files, with an audit trail and business report"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []
+
+[project.optional-dependencies]
+# CSV input needs nothing extra; Excel (.xlsx) input uses openpyxl.
+excel = ["openpyxl>=3.1"]
 
 [project.scripts]
 messy-data-cleaner = "messy_data_cleaner.cli:main"
