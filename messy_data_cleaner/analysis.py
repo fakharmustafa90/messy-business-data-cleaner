@@ -16,7 +16,9 @@ recovered; the README says so rather than claiming exactness end to end.
 from __future__ import annotations
 
 from collections import defaultdict
-from decimal import Decimal, getcontext
+from datetime import date
+from decimal import Decimal, ROUND_HALF_UP, getcontext
+from statistics import median
 
 getcontext().prec = max(getcontext().prec, 50)
 
@@ -50,10 +52,25 @@ UNUSUAL_METHOD = (
 )
 
 UNUSUAL_HEADERS = [
-    "source_row", "customer_name", "phone", "city", "order_date",
-    "amount_pkr", "median_pkr", "lower_bound_pkr", "upper_bound_pkr",
-    "reason",
+    "source_file", "source_row", "customer_name", "phone", "city",
+    "order_date", "amount_pkr", "median_pkr", "lower_bound_pkr",
+    "upper_bound_pkr", "reason",
 ]
+
+INACTIVE_HEADERS = [
+    "phone", "names_seen", "cities_seen", "order_count",
+    "total_spent_pkr", "average_order_pkr", "first_order_date",
+    "last_order_date", "days_since_last_order", "typical_gap_days",
+    "source_files",
+]
+INACTIVE_DEFINITION = (
+    "A repeat customer (one canonical phone number with at least two "
+    "clean orders) whose last clean order is at least the chosen number "
+    "of days before the as-of date. By default the threshold is 90 days "
+    "and the as-of date is the latest clean order date in the combined "
+    "data, not today. This is repeat business by phone, not proof of "
+    "identity: a phone can be shared and a person can change numbers."
+)
 
 
 def _decimal_text(value: Decimal) -> str:
@@ -156,6 +173,7 @@ def find_unusual_amounts(
             continue
         flagged.append(
             {
+                "source_file": row.get("source_file", ""),
                 "source_row": row["source_row"],
                 "customer_name": row["customer_name"],
                 "phone": row["phone"],
@@ -173,6 +191,120 @@ def find_unusual_amounts(
 
 
 # --------------------------------------------------------------------------
+# Inactive repeat customers
+# --------------------------------------------------------------------------
+
+def _parse_as_of(value: str | date | None) -> date | None:
+    if value is None or isinstance(value, date):
+        return value
+    try:
+        parsed = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise ValueError("--as-of must be an ISO date such as 2026-04-30.") from None
+    if parsed.isoformat() != value:
+        raise ValueError("--as-of must be an ISO date such as 2026-04-30.")
+    return parsed
+
+
+def find_inactive_customers(
+    clean_rows: list[dict[str, str]],
+    inactive_days: int = 90,
+    as_of: str | date | None = None,
+) -> tuple[list[dict[str, str]], dict]:
+    """Repeat customers whose last clean order is old enough to review.
+
+    Sorted by days since last order (most inactive first), then total
+    spent (highest value first), then phone for a stable order.
+    ``typical_gap_days`` is the median gap between that phone's clean
+    order dates; with at least two orders it is always computable,
+    including zero when orders share a date.
+    """
+    if isinstance(inactive_days, bool) or not isinstance(inactive_days, int) \
+            or inactive_days < 1:
+        raise ValueError("--inactive-days must be a positive whole number.")
+    supplied_as_of = _parse_as_of(as_of)
+    by_phone: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in clean_rows:
+        if row.get("phone"):
+            by_phone[row["phone"]].append(row)
+    repeat = {phone: rows for phone, rows in by_phone.items() if len(rows) >= 2}
+    latest = max(
+        (date.fromisoformat(row["order_date"]) for row in clean_rows),
+        default=None,
+    )
+    effective_as_of = supplied_as_of or latest
+
+    inactive: list[dict[str, str]] = []
+    if effective_as_of is not None:
+        for phone, rows in repeat.items():
+            dates = sorted(date.fromisoformat(row["order_date"]) for row in rows)
+            days_since = (effective_as_of - dates[-1]).days
+            if days_since < inactive_days:
+                continue
+            total = sum(
+                (Decimal(row["amount_pkr"]) for row in rows), Decimal(0)
+            )
+            average = (total / len(rows)).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+            gaps = [
+                (later - earlier).days
+                for earlier, later in zip(dates, dates[1:])
+            ]
+            typical_gap = median(gaps)
+            source_files: list[str] = []
+            for row in sorted(
+                rows,
+                key=lambda r: (
+                    int(r.get("_input_index", 0)), int(r["source_row"])
+                ),
+            ):
+                source = row.get("source_file", "")
+                if source and source not in source_files:
+                    source_files.append(source)
+            inactive.append({
+                "phone": phone,
+                "names_seen": ";".join(sorted({r["customer_name"] for r in rows})),
+                "cities_seen": ";".join(sorted(
+                    {r["city"] for r in rows if r.get("city")}
+                )),
+                "order_count": str(len(rows)),
+                "total_spent_pkr": _decimal_text(total),
+                "average_order_pkr": _decimal_text(average),
+                "first_order_date": dates[0].isoformat(),
+                "last_order_date": dates[-1].isoformat(),
+                "days_since_last_order": str(days_since),
+                "typical_gap_days": _decimal_text(Decimal(str(typical_gap))),
+                "source_files": ";".join(source_files),
+            })
+    inactive.sort(key=lambda c: (
+        -int(c["days_since_last_order"]),
+        -Decimal(c["total_spent_pkr"]),
+        c["phone"],
+    ))
+    summary = {
+        "definition": INACTIVE_DEFINITION,
+        "inactive_days": inactive_days,
+        "as_of": effective_as_of.isoformat() if effective_as_of else None,
+        "as_of_source": (
+            "user_supplied" if supplied_as_of
+            else "latest_clean_order_date" if latest else "no_clean_rows"
+        ),
+        "minimum_orders": 2,
+        "repeat_customers_considered": len(repeat),
+        "inactive_customers": len(inactive),
+        "inactive_total_spent_pkr": _decimal_text(sum(
+            (Decimal(c["total_spent_pkr"]) for c in inactive), Decimal(0)
+        )),
+        "sort": (
+            "days_since_last_order descending, total_spent_pkr descending, "
+            "phone ascending"
+        ),
+    }
+    return inactive, summary
+
+
+# --------------------------------------------------------------------------
 # Business report
 # --------------------------------------------------------------------------
 
@@ -186,6 +318,9 @@ def build_business_report(
     rejection_reasons: dict[str, int],
     duplicate_candidate_groups: int,
     unusual_summary: dict,
+    inputs: list[dict] | None = None,
+    inactive_customers: list[dict[str, str]] | None = None,
+    inactive_summary: dict | None = None,
 ) -> dict:
     """Totals and breakdowns from the clean rows only, exactly reconciled.
 
@@ -245,8 +380,19 @@ def build_business_report(
     month_total = sum((v[1] for v in by_month.values()), Decimal(0))
     city_total = sum((v[1] for v in by_city.values()), Decimal(0))
 
+    if inactive_customers is None or inactive_summary is None:
+        inactive_customers, inactive_summary = find_inactive_customers(clean_rows)
     return {
         "input_file": input_file,
+        "input_files": inputs or [{
+            "source_file": input_file,
+            "input_format": metadata.get("input_format"),
+            "sheet": metadata.get("sheet"),
+            "header_row": metadata.get("header_row"),
+            "input_rows": input_rows,
+            "clean_rows": len(clean_rows),
+            "rejected_rows": len(rejected_rows),
+        }],
         "input_format": metadata.get("input_format"),
         "sheet": metadata.get("sheet"),
         "header_row": metadata.get("header_row"),
@@ -271,6 +417,8 @@ def build_business_report(
             "is repeat business by phone, not proof of identity."
         ),
         "repeat_customers": repeat_customers,
+        "inactive_customer_summary": inactive_summary,
+        "inactive_customers": inactive_customers,
         "data_quality": {
             "rejected_rows": len(rejected_rows),
             # Occurrences, not rows: one row can have several reasons,
@@ -306,12 +454,26 @@ def _md(text: str) -> str:
 
 
 def business_report_markdown(report: dict) -> str:
-    lines = [
-        "# Business report",
-        "",
-        f"- Input file: `{report['input_file']}` ({report['input_format']}"
-        + (f", sheet `{report['sheet']}`" if report["sheet"] else "")
-        + f", heading row {report['header_row']})",
+    lines = ["# Business report", ""]
+    input_files = report.get("input_files") or []
+    if len(input_files) == 1:
+        only = input_files[0]
+        lines.append(
+            f"- Input file: `{only['source_file']}` ({only['input_format']}"
+            + (f", sheet `{only['sheet']}`" if only.get("sheet") else "")
+            + f", heading row {only['header_row']})"
+        )
+    else:
+        lines.append(f"- Input files merged: {len(input_files)}")
+        for item in input_files:
+            lines.append(
+                f"  - `{item['source_file']}` ({item['input_format']}"
+                + (f", sheet `{item['sheet']}`" if item.get("sheet") else "")
+                + f", heading row {item['header_row']}; "
+                f"input {item['input_rows']}, clean {item['clean_rows']}, "
+                f"rejected {item['rejected_rows']})"
+            )
+    lines += [
         f"- Input rows: {report['input_rows']} "
         f"(clean {report['clean_rows']}, rejected {report['rejected_rows']})",
         f"- **Total sales from clean rows: {_pkr(report['total_sales_pkr'])}**",
@@ -368,6 +530,35 @@ def business_report_markdown(report: dict) -> str:
         ]
     else:
         lines.append("No phone number has two or more clean orders.")
+
+    inactive_summary = report.get("inactive_customer_summary") or {}
+    inactive = report.get("inactive_customers") or []
+    lines += [
+        "",
+        "## Inactive repeat customers",
+        "",
+        inactive_summary.get("definition", INACTIVE_DEFINITION),
+        "",
+        f"- Threshold: at least {inactive_summary.get('inactive_days', 90)} "
+        f"days before as-of date {inactive_summary.get('as_of') or '(none)'} "
+        f"({inactive_summary.get('as_of_source', 'latest_clean_order_date')})",
+        f"- Inactive repeat customers: {len(inactive)} "
+        "(see `inactive_customers.csv`; sorted most inactive first, then "
+        "highest total spent)",
+    ]
+    if inactive:
+        lines += [
+            "",
+            "| Phone | Names seen | Orders | Total spent | Last order | Days since | Typical gap |",
+            "|---|---|---:|---:|---|---:|---:|",
+        ]
+        lines += [
+            f"| {c['phone']} | {_md(c['names_seen'].replace(';', ', '))} "
+            f"| {c['order_count']} | {_pkr(c['total_spent_pkr'])} "
+            f"| {c['last_order_date']} | {c['days_since_last_order']} "
+            f"| {c['typical_gap_days']} |"
+            for c in inactive
+        ]
 
     quality = report["data_quality"]
     unusual = quality["unusual_amount_check"]

@@ -2,11 +2,12 @@
 
 [![tests](https://github.com/fakharmustafa90/messy-business-data-cleaner/actions/workflows/tests.yml/badge.svg)](https://github.com/fakharmustafa90/messy-business-data-cleaner/actions/workflows/tests.yml)
 
-A working Python command-line tool that turns a messy Pakistani small-business
-customer/sales CSV or Excel (`.xlsx`) file into clean, usable data and a
-readable business report — with bad rows, possible duplicates and unusual
-amounts reported instead of silently deleted, and extra columns such as
-Product, Quantity, Invoice No and Notes preserved.
+A working Python command-line tool that turns one or more messy Pakistani
+small-business customer/sales CSV or Excel (`.xlsx`) files — January,
+February and March, say — into one clean, usable dataset and a readable
+business report, with bad rows, possible duplicates, unusual amounts and
+inactive repeat customers reported instead of silently deleted, and extra
+columns such as Product, Quantity, Invoice No and Notes preserved.
 
 It is deliberately narrow: **one customer/sales schema**, CSV or `.xlsx`.
 CSV needs only the Python standard library (3.10+); Excel uses one optional
@@ -45,11 +46,12 @@ From `data/messy_sales_sample.csv` (synthetic only):
 becomes, in `clean.csv` (the Notes column is kept):
 
 ```text
-2,Ali Raza,+923000000001,ali.raza@example.com,Lahore,2026-03-12,12000,synthetic demo row
+messy_sales_sample.csv,2,Ali Raza,+923000000001,ali.raza@example.com,Lahore,2026-03-12,12000,synthetic demo row
 ```
 
-The leading `2` is the source row: the physical CSV line on which the record
-starts, or the actual Excel row number.
+Every row keeps its `source_file` and `source_row` (the physical CSV line
+on which the record starts, or the actual Excel row number), so merged
+rows can always be traced back to the file they came from.
 
 ## Run it
 
@@ -64,11 +66,13 @@ always install with `python -m pip` (or `py -m pip`) so packages land in the
 interpreter you are actually running.
 
 ```text
+Input messy_sales_sample.csv: csv, heading row 1, 18 rows (clean 10, rejected 8)
 Input rows: 18
 Clean rows: 10  -> output-csv/clean.csv
 Rejected rows: 8  -> output-csv/rejected.csv
 Duplicate candidate groups: 4  -> output-csv/duplicates.csv
 Unusual amounts flagged for review: 1  -> output-csv/unusual_amounts.csv
+Inactive repeat customers: 0 (>= 90 days before 2026-05-21)  -> output-csv/inactive_customers.csv
 Total sales from clean rows (PKR): 20450301
 Audit: output-csv/audit.md and output-csv/audit.json
 Business report: output-csv/business_report.md and output-csv/business_report.json
@@ -85,19 +89,35 @@ python -m messy_data_cleaner data/messy_sales_sample.xlsx --outdir output-xlsx
 ```
 
 ```text
-Sheet: 'Sales 2026', heading row 4
+Input messy_sales_sample.xlsx: xlsx, sheet 'Sales 2026', heading row 4, 15 rows (clean 12, rejected 3)
 Input rows: 15
 Clean rows: 12  -> output-xlsx/clean.csv
 Rejected rows: 3  -> output-xlsx/rejected.csv
 Duplicate candidate groups: 1  -> output-xlsx/duplicates.csv
 Unusual amounts flagged for review: 1  -> output-xlsx/unusual_amounts.csv
+Inactive repeat customers: 0 (>= 90 days before 2026-06-14)  -> output-xlsx/inactive_customers.csv
 Total sales from clean rows (PKR): 1332250.5
 Audit: output-xlsx/audit.md and output-xlsx/audit.json
 Business report: output-xlsx/business_report.md and output-xlsx/business_report.json
 ```
 
+Merge several months in one run (CSV and `.xlsx` can be mixed; each file's
+table is discovered independently, extra columns become the union across
+files, and duplicate/inactive checks run on the combined rows):
+
+```bash
+python -m messy_data_cleaner January.xlsx February.xlsx March.csv --outdir output-q1
+python -m messy_data_cleaner January.xlsx February.xlsx --inactive-days 60 --as-of 2026-04-30
+```
+
+`--header-row` applies to every input. `--sheet` is accepted only when every
+input is `.xlsx`, and `--encoding` only when every input is `.csv`, so an
+option is never silently ignored for part of a mixed run. If two inputs from
+different folders share a basename, `source_file` is disambiguated stably
+(for example `shop/sales.csv (1)` and `shop/sales.csv (2)`).
+
 Existing outputs are never replaced silently: choose another `--outdir` or
-pass `--force`. The input file itself is never overwritten, with or without
+pass `--force`. No input file is ever overwritten, with or without
 `--force`. Outputs are staged and moved into place file by file.
 
 Or install it as a command (`python -m pip install .` for CSV only,
@@ -108,6 +128,7 @@ messy-data-cleaner --version
 messy-data-cleaner your_file.xlsx --outdir output
 messy-data-cleaner your_file.xlsx --sheet "Sales 2026" --header-row 4
 messy-data-cleaner your_file.csv --encoding cp1252
+messy-data-cleaner jan.xlsx feb.xlsx mar.xlsx --outdir output-q1
 ```
 
 The demo workbook can be regenerated with `python scripts/make_demo_excel.py`.
@@ -143,12 +164,14 @@ preserved in `audit.json`, not dropped and not counted as rejected sales.
 |---|---|
 | `clean.csv` | Standardized rows plus every preserved extra column |
 | `rejected.csv` | Rows as read, with reasons such as `invalid_phone` |
-| `duplicates.csv` | Duplicate-candidate groups for human review |
-| `unusual_amounts.csv` | Flagged clean sales, median, fences and reason |
-| `business_report.md` / `.json` | Totals, month/city sales, repeat customers, data quality, reconciliation |
-| `audit.md` / `.json` | Discovery, mapping, preserved columns, counts, reason occurrences, clean-row field changes |
+| `duplicates.csv` | Duplicate-candidate groups for human review, with `source_references` such as `jan.csv:2;feb.csv:2` |
+| `unusual_amounts.csv` | Flagged clean sales with source file/row, median, fences and reason |
+| `inactive_customers.csv` | Repeat customers (≥2 clean orders by phone) whose last clean order is at least `--inactive-days` (default 90) before `--as-of` |
+| `business_report.md` / `.json` | Per-input counts, totals, month/city sales, repeat and inactive customers, data quality, reconciliation |
+| `audit.md` / `.json` | Per-input discovery, mapping, preserved columns and counts, plus combined counts, reason occurrences, clean-row field changes |
 
-Every data row is in exactly one of `clean.csv` or `rejected.csv`. Extra
+Every data row from every input is in exactly one of `clean.csv` or
+`rejected.csv`, carrying its `source_file` and `source_row`. Extra
 headed columns keep their heading where possible; unheaded Excel data is
 named by column letter, CSV fields beyond the headings become
 `(extra field 1)` and so on, and a heading colliding with an output name is
@@ -199,7 +222,17 @@ and city are optional. A more specific heading beats a less specific one, so
 - **Duplicate groups:** one `same_phone` group per repeat phone (100 orders
   are one group, not 4,950 pairs), plus stronger groups for same
   phone+date+amount, one email under different phones, and very similar
-  names in the same city under different phones. Nothing is merged or deleted.
+  names in the same city under different phones. With several inputs the
+  check runs on the combined rows, so the same order entered in two months
+  is found. Nothing is merged or deleted.
+- **Inactive repeat customers:** one canonical phone with at least two clean
+  orders whose last clean order is at least `--inactive-days` (default 90)
+  before `--as-of`. `--as-of` defaults to the latest clean order date in the
+  combined data, not today, so re-running old files gives the same answer.
+  `inactive_customers.csv` shows names/cities seen, order count, total and
+  average spent, first/last order, days since last order, the median
+  (`typical_gap_days`) gap between orders and the source files, sorted most
+  inactive first, then highest total spent.
 
 ## Unusual amounts
 
@@ -222,8 +255,9 @@ wholesale or seasonal sales may be flagged: a reason to review, not a verdict.
 
 Clean rows only, `Decimal` after parsing (JSON money as decimal strings), so
 month and city totals reconcile with total sales and the report shows those
-checks. It gives total, month and city sales (blank city stays `(blank)`),
-repeat customers and data-quality problems. A repeat customer is one
+checks. It gives per-input counts, total, month and city sales (blank city
+stays `(blank)`), repeat customers, inactive repeat customers and
+data-quality problems. A repeat customer is one
 canonical phone with two or more clean orders — repeat business by phone, not
 proof of identity. Unreviewed duplicates and unusual amounts are still counted.
 
@@ -233,25 +267,31 @@ proof of identity. Unreviewed duplicates and unusual amounts are still counted.
 python -m unittest discover -s tests -v
 ```
 
-42 tests (Excel tests skip cleanly without `openpyxl`), also run in CI on
+49 tests (Excel tests skip cleanly without `openpyxl`), also run in CI on
 Python 3.10–3.13: the original cleaning, Excel, unusual-amount and report
-tests, plus regression tests for every audit fix — preserved extras, physical
+tests, regression tests for every audit fix — preserved extras, physical
 CSV lines, overwrite refusal, common headings, hidden/bad sheets, footers,
 amount/email/date validation, duplicate groups, zero-IQR fallback, CSV
-variants, formula injection, count terminology and the example outputs.
+variants, formula injection, count terminology and the example outputs —
+plus multi-file merging (union columns, provenance, cross-file duplicates,
+mixed CSV/XLSX, duplicate basenames) and inactive-customer tests.
 
 ## Limitations
 
-- CSV or `.xlsx` only, one customer/sales schema, one table per run; no
-  `.xls`, PDF or arbitrary tables. Automatic heading search covers the first
-  50 rows/records; use `--header-row` beyond that.
+- CSV or `.xlsx` only, one customer/sales schema, one table per input file
+  (several files can be merged in one run); no `.xls`, PDF or arbitrary
+  tables. Automatic heading search covers the first 50 rows/records of each
+  file; use `--header-row` beyond that.
 - Pakistani mobile numbers only; landlines are rejected.
 - A row is rejected if any required field, or a present email, is invalid,
   so duplicate checking sees clean rows only.
 - The city alias table is small, and fuzzy name checking compares pairs
   within a city, so very large single-city files will be slow.
-- The unusual-amount check is whole-file: no per-product or per-city
-  comparison. Totals include unreviewed duplicates and unusual amounts.
+- The unusual-amount check is over all combined clean rows: no per-product
+  or per-city comparison. Totals include unreviewed duplicates and unusual
+  amounts.
+- Inactive means inactive *in the supplied files*: orders outside the merged
+  period, rejected rows, or a changed phone number are invisible to it.
 - Footer detection is conservative and documented above; an unlabelled
   multi-cell note below a table can still be rejected as a bad data row,
   visibly, rather than silently dropped.

@@ -19,9 +19,9 @@ from itertools import combinations
 FUZZY_NAME_THRESHOLD = 0.88
 
 DUPLICATE_HEADERS = [
-    "candidate_type", "source_rows", "row_count", "match_reasons",
-    "phones", "emails", "names", "cities", "order_dates", "amounts_pkr",
-    "name_similarity",
+    "candidate_type", "source_files", "source_rows", "source_references",
+    "row_count", "match_reasons", "phones", "emails", "names", "cities",
+    "order_dates", "amounts_pkr", "name_similarity",
 ]
 
 
@@ -33,11 +33,26 @@ def _unique(rows: list[dict[str, str]], field: str) -> str:
     return ";".join(sorted({r[field] for r in rows if r.get(field)}))
 
 
+def _source_reference(row: dict[str, str]) -> str:
+    source = row.get("source_file", "")
+    return f"{source}:{row['source_row']}" if source else row["source_row"]
+
+
 def _group(kind: str, rows: list[dict[str, str]], similarity: str = "") -> dict:
-    rows = sorted(rows, key=lambda r: int(r["source_row"]))
+    rows = sorted(
+        rows,
+        key=lambda r: (int(r.get("_input_index", 0)), int(r["source_row"])),
+    )
+    source_files: list[str] = []
+    for row in rows:
+        source = row.get("source_file", "")
+        if source and source not in source_files:
+            source_files.append(source)
     return {
         "candidate_type": kind,
+        "source_files": ";".join(source_files),
         "source_rows": ";".join(r["source_row"] for r in rows),
+        "source_references": ";".join(_source_reference(r) for r in rows),
         "row_count": str(len(rows)),
         "match_reasons": kind,
         "phones": _unique(rows, "phone"),
@@ -114,6 +129,8 @@ def find_duplicate_candidates(rows: list[dict[str, str]]) -> list[dict[str, str]
              "same_email_different_phone": 2, "similar_name_same_city": 3}
     return sorted(
         candidates,
-        key=lambda c: (order[c["candidate_type"]],
-                       int(c["source_rows"].split(";")[0])),
+        key=lambda c: (
+            order[c["candidate_type"]],
+            c["source_references"].split(";")[0],
+        ),
     )

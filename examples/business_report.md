@@ -38,6 +38,13 @@ One canonical phone number with two or more clean orders. A phone can be shared 
 |---|---|---:|---:|---|---|
 | +923000000001 | Ali Raza | 2 | Rs 20,500 | 2026-03-12 | 2026-03-20 |
 
+## Inactive repeat customers
+
+A repeat customer (one canonical phone number with at least two clean orders) whose last clean order is at least the chosen number of days before the as-of date. By default the threshold is 90 days and the as-of date is the latest clean order date in the combined data, not today. This is repeat business by phone, not proof of identity: a phone can be shared and a person can change numbers.
+
+- Threshold: at least 90 days before as-of date 2026-06-14 (latest_clean_order_date)
+- Inactive repeat customers: 0 (see `inactive_customers.csv`; sorted most inactive first, then highest total spent)
+
 ## Data quality problems
 
 - Rejected rows: 3 (see `rejected.csv` for each row as read and its reasons; native Excel dates/numbers appear as ISO/plain text)

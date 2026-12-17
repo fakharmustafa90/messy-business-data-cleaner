@@ -1,13 +1,13 @@
-source_row,customer_name,phone,email,city,order_date,amount_pkr,Notes
-5,Ali Raza,+923000000001,ali.raza@example.com,Lahore,2026-03-12,12000,"text date, day-first"
-6,Ayesha Khan,+923210000002,ayesha.khan@example.com,Karachi,2026-03-15,15000,native Excel date and number
-7,Ali Raza,+923000000001,ali.raza@example.com,Lahore,2026-03-20,8500,repeat customer
-8,Muhammad Ahmed,+923330000003,m.ahmed@example.com,Islamabad,2026-04-13,12500.5,decimal amount
-9,Fatima Noor,+923010000004,fatima.noor@example.com,Faisalabad,2026-04-18,9800,native datetime
-11,Bilal Hussain,+923020000005,bilal@example.com,Rawalpindi,2026-05-02,14250,2 May under the day-first policy
-12,Zainab Tariq,+923050000006,zainab@example.com,Chiniot,2026-05-03,11000,"phone stored as a number, leading zero lost"
-13,Hassan Ali,+923120000007,,,2026-05-21,13500,"no email, no city"
-14,Sana Iqbal,+923000000008,sana@example.com,Lahore,2026-05-23,1200000,far larger than every other sale
-15,Omar Farooq,+923000000009,omar@example.com,Karachi,2026-06-02,10500,
-16,Noor Jahan,+923000000010,noor@example.com,Multan,2026-06-09,16000,text amount
-17,Kamran Shah,+923000000011,kamran@example.com,Quetta,2026-06-14,9200,
+source_file,source_row,customer_name,phone,email,city,order_date,amount_pkr,Notes
+messy_sales_sample.xlsx,5,Ali Raza,+923000000001,ali.raza@example.com,Lahore,2026-03-12,12000,"text date, day-first"
+messy_sales_sample.xlsx,6,Ayesha Khan,+923210000002,ayesha.khan@example.com,Karachi,2026-03-15,15000,native Excel date and number
+messy_sales_sample.xlsx,7,Ali Raza,+923000000001,ali.raza@example.com,Lahore,2026-03-20,8500,repeat customer
+messy_sales_sample.xlsx,8,Muhammad Ahmed,+923330000003,m.ahmed@example.com,Islamabad,2026-04-13,12500.5,decimal amount
+messy_sales_sample.xlsx,9,Fatima Noor,+923010000004,fatima.noor@example.com,Faisalabad,2026-04-18,9800,native datetime
+messy_sales_sample.xlsx,11,Bilal Hussain,+923020000005,bilal@example.com,Rawalpindi,2026-05-02,14250,2 May under the day-first policy
+messy_sales_sample.xlsx,12,Zainab Tariq,+923050000006,zainab@example.com,Chiniot,2026-05-03,11000,"phone stored as a number, leading zero lost"
+messy_sales_sample.xlsx,13,Hassan Ali,+923120000007,,,2026-05-21,13500,"no email, no city"
+messy_sales_sample.xlsx,14,Sana Iqbal,+923000000008,sana@example.com,Lahore,2026-05-23,1200000,far larger than every other sale
+messy_sales_sample.xlsx,15,Omar Farooq,+923000000009,omar@example.com,Karachi,2026-06-02,10500,
+messy_sales_sample.xlsx,16,Noor Jahan,+923000000010,noor@example.com,Multan,2026-06-09,16000,text amount
+messy_sales_sample.xlsx,17,Kamran Shah,+923000000011,kamran@example.com,Quetta,2026-06-14,9200,

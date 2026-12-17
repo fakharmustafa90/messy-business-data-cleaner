@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.4.0
+
+Merge many files, and find inactive repeat customers. The minor version
+moves because output schemas changed: clean/rejected/unusual rows gain
+`source_file`, duplicates gain `source_files`/`source_references`, and a
+new `inactive_customers.csv` is always written.
+
+- The CLI accepts one or more CSV/.xlsx inputs (mixed formats allowed),
+  each discovered independently. `--header-row` applies to every input;
+  `--sheet` only when every input is .xlsx and `--encoding` only when
+  every input is .csv. No input file is ever overwritten.
+- Every clean/rejected row carries `source_file` + `source_row`
+  (duplicate basenames from different folders are disambiguated stably).
+  Extra columns and rejected raw headings are the union across inputs,
+  blank where a file lacks them. Audit and business report list each
+  input's format/sheet/heading/mapping/counts plus combined totals.
+- Duplicate and unusual-amount checks run on the combined clean rows,
+  so the same order entered in two months is found.
+- `inactive_customers.csv`: repeat customers (one canonical phone, at
+  least two clean orders) whose last clean order is at least
+  `--inactive-days` (default 90) before `--as-of` (default: the latest
+  clean order date in the combined data, not today). Includes order
+  count, total/average spent, first/last order, days since last order,
+  median gap between orders and source files; sorted most inactive
+  first, then highest total spent. Summarised in the audit, business
+  report and CLI output. No licence has been chosen yet.
+
 ## 0.3.0
 
 Audit-fix release. The minor version moves because output schemas and
